@@ -51,3 +51,7 @@ scripts/_tmp-*.ts
 /playwright-report
 /blob-report
 /playwright/.cache
+.qa/current-feature
+
+# postman local workspace link
+.postman/

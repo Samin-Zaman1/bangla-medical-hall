@@ -1,7 +1,7 @@
-// Runtime queries do NOT go through Prisma (see PROJECT_SPEC.md — direct Postgres ports are
-// blocked in this environment; all API routes use the Supabase JS client instead). This schema
-// exists only to generate @prisma/client TypeScript types and for local dev via `db:push`/
-// `db:migrate` where direct Postgres access works. It is a hand-maintained mirror of
+// Runtime queries do NOT go through Prisma (direct Postgres ports are blocked in the shop's
+// network; all API routes use the Supabase JS client instead). This schema exists only to
+// generate @prisma/client TypeScript types and for `npm run db:seed`. supabase/migrations is
+// the source of truth for the database; never push this schema to it. It is a hand-maintained mirror of
 // supabase/migrations/001_initial_schema.sql — there is no automated check that the two agree,
 // so any column/table change must be applied to BOTH files or the generated types will silently
 // lie about what Supabase actually returns.

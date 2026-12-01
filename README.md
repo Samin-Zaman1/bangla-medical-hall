@@ -82,7 +82,7 @@ Key decisions:
 - **Human review before AI writes data.** Extracted invoice lines land as a draft; model output is
   treated as untrusted input.
 - **Supabase over HTTPS.** The shop's network blocks direct Postgres ports, so all data access
-  goes through the Supabase client on port 443 (see `PROJECT_SPEC.md`).
+  goes through the Supabase client on port 443.
 
 ## Engineering & quality
 
