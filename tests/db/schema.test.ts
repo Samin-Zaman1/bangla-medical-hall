@@ -50,6 +50,35 @@ describe("migrations", () => {
     expect(rows.filter((r) => !r.can_execute)).toEqual([]);
   });
 
+  // Supabase exposes every public function at /rest/v1/rpc/<name>, and its default privileges let
+  // the anon key call new ones (see 017_revoke_public_rpc.sql). Only service_role should.
+  it("let neither the anon key nor signed-in Supabase users call any function", async () => {
+    const rows = await all<{ proname: string }>(
+      db,
+      `SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+       WHERE n.nspname = 'public'
+         AND (has_function_privilege('anon', p.oid, 'EXECUTE')
+              OR has_function_privilege('authenticated', p.oid, 'EXECUTE'))
+       ORDER BY p.proname`,
+    );
+    expect(rows.map((r) => r.proname)).toEqual([]);
+  });
+
+  it("keep functions added by later migrations away from anon too, but callable by service_role", async () => {
+    await db.exec(`CREATE FUNCTION public.future_rpc() RETURNS INTEGER LANGUAGE sql AS $$ SELECT 1 $$`);
+    try {
+      const row = await all<{ anon: boolean; authenticated: boolean; service: boolean }>(
+        db,
+        `SELECT has_function_privilege('anon', 'public.future_rpc()', 'EXECUTE') AS anon,
+                has_function_privilege('authenticated', 'public.future_rpc()', 'EXECUTE') AS authenticated,
+                has_function_privilege('service_role', 'public.future_rpc()', 'EXECUTE') AS service`,
+      );
+      expect(row).toEqual([{ anon: false, authenticated: false, service: true }]);
+    } finally {
+      await db.exec(`DROP FUNCTION public.future_rpc()`);
+    }
+  });
+
   // Supabase exposes every public table over its REST API, and its default grants let the anon
   // key read new tables. RLS with no policies is what locks them down (see 003_enable_rls.sql),
   // so a table without it is readable by anyone holding the public anon key.
