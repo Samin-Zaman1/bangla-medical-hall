@@ -36,6 +36,8 @@ describe("migrations", () => {
       "fulfill_wholesaler_order",
       "confirm_purchase_invoice",
       "record_credit_payment",
+      "begin_login_attempt",
+      "clear_login_attempts",
     ];
     const rows = await all<{ proname: string; can_execute: boolean }>(
       db,
