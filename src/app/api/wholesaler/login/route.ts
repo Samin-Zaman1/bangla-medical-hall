@@ -6,7 +6,7 @@ import {
   createSessionToken,
   getSession,
   sessionCookieOptions,
-} from "@/lib/wholesaler/session";
+} from "@/lib/auth/wholesaler/session";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 
 const MAX_ATTEMPTS = 5;

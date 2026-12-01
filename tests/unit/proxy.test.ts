@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { NextRequest } from "next/server";
 import { proxy } from "@/proxy";
 import { SESSION_COOKIE } from "@/lib/auth/constants";
-import { WHOLESALER_SESSION_COOKIE } from "@/lib/wholesaler/constants";
+import { WHOLESALER_SESSION_COOKIE } from "@/lib/auth/wholesaler/constants";
 import { createSessionToken } from "@/lib/auth/session";
-import { createSessionToken as createWholesalerToken } from "@/lib/wholesaler/session";
+import { createSessionToken as createWholesalerToken } from "@/lib/auth/wholesaler/session";
 import { OWNER, WHOLESALER } from "../helpers/auth";
 
 const BASE = "http://localhost:3000";

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import type { UserRole } from "@prisma/client";
-import { hasPermission, type Permission } from "@/lib/permissions";
+import { hasPermission, type Permission } from "@/lib/auth/permissions";
 import { getSession, type SessionUser } from "./session";
 
 export async function requireAuth(): Promise<

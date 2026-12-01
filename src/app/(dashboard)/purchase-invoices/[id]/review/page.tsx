@@ -1,7 +1,7 @@
 import { redirect, notFound } from "next/navigation";
 import { ReceiptText } from "lucide-react";
 import { getSession } from "@/lib/auth/session";
-import { hasPermission } from "@/lib/permissions";
+import { hasPermission } from "@/lib/auth/permissions";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { PageHeader } from "@/components/ui/page-header";
 import { Card, CardHeader } from "@/components/ui/card";

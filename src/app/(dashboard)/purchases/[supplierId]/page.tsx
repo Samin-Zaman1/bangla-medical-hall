@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, ClipboardList, Receipt } from "lucide-react";
 import { getSession } from "@/lib/auth/session";
-import { hasPermission } from "@/lib/permissions";
+import { hasPermission } from "@/lib/auth/permissions";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { CatalogAddForm } from "@/components/purchases/catalog-add-form";
 import { SupplierOrderForm } from "@/components/purchases/supplier-order-form";

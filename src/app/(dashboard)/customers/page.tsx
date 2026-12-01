@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { Users, Wallet } from "lucide-react";
 import { getSession } from "@/lib/auth/session";
-import { hasPermission } from "@/lib/permissions";
+import { hasPermission } from "@/lib/auth/permissions";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { AddCustomerForm } from "@/components/customers/add-customer-form";
 import { RecordPaymentControl } from "@/components/customers/record-payment-control";

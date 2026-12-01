@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Truck, PackagePlus } from "lucide-react";
 import { getSession } from "@/lib/auth/session";
-import { hasPermission } from "@/lib/permissions";
+import { hasPermission } from "@/lib/auth/permissions";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { AddSupplierForm } from "@/components/purchases/add-supplier-form";
 import { PurchaseOrderActions } from "@/components/purchases/purchase-order-actions";

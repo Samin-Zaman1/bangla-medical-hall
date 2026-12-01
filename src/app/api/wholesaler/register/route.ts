@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { hashPassword } from "@/lib/auth/password";
-import { createSessionToken, sessionCookieOptions } from "@/lib/wholesaler/session";
+import { createSessionToken, sessionCookieOptions } from "@/lib/auth/wholesaler/session";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
