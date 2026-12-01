@@ -1,0 +1,2892 @@
+{
+  "info": {
+    "name": "Bangla Medical Hall API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Every route under `src/app/api` for the Bangla Medical Hall pharmacy POS.\n\n## Setup\n1. Start the app with `npm run dev`. The default `baseUrl` is `http://localhost:3000`.\n2. Seed users: run `npm run db:seed` (Owner PIN 1234, Staff PIN 5678) or the \"First-run setup\" folder. If your PINs differ, change `ownerPin` and `staffPin` in the environment. With more than one user per role, set `ownerName` / `staffName` to choose which one logs in.\n3. Import the **Bangla Medical Hall — Local** environment and select it.\n4. Run the whole collection with the **Collection Runner**, or send requests one at a time from the top down.\n\n## How auth works\nSessions are httpOnly JWT cookies, not bearer tokens:\n- `pharmacy_session`: staff/owner, set by `POST /api/auth`\n- `wholesaler_session`: wholesale buyers, set by `POST /api/wholesaler/login` or `/register`\n\nPostman's cookie jar stores these and sends them automatically, so logging in once covers the requests after it. To switch role, run the matching login request.\n\n## Chained variables\nTest scripts save the ids they create (`productId`, `supplierId`, `batchId`, `customerId`, `purchaseId`, `wholesaleOrderId`, `wholesalerOrderId`, ...) as collection variables, and later requests read them. Run \"00 · Public\" first so that `ownerUserId` and `staffUserId` get filled in.\n\n## Side effects\nA full run writes test data (a product, supplier, customer, batches, sales, orders and a wholesaler account) to whichever database the app points at. Point it at a local or dev database, not production."
+  },
+  "variable": [
+    {
+      "key": "ownerUserId",
+      "value": ""
+    },
+    {
+      "key": "staffUserId",
+      "value": ""
+    },
+    {
+      "key": "runTag",
+      "value": ""
+    },
+    {
+      "key": "productId",
+      "value": ""
+    },
+    {
+      "key": "supplierId",
+      "value": ""
+    },
+    {
+      "key": "batchId",
+      "value": ""
+    },
+    {
+      "key": "customerId",
+      "value": ""
+    },
+    {
+      "key": "saleId",
+      "value": ""
+    },
+    {
+      "key": "purchaseId",
+      "value": ""
+    },
+    {
+      "key": "cancelPurchaseId",
+      "value": ""
+    },
+    {
+      "key": "purchaseInvoiceId",
+      "value": ""
+    },
+    {
+      "key": "purchaseInvoiceItemId",
+      "value": ""
+    },
+    {
+      "key": "wholesaleOrderId",
+      "value": ""
+    },
+    {
+      "key": "cancelWholesaleOrderId",
+      "value": ""
+    },
+    {
+      "key": "wholesalerEmail",
+      "value": ""
+    },
+    {
+      "key": "wholesalerId",
+      "value": ""
+    },
+    {
+      "key": "wholesalerOrderId",
+      "value": ""
+    },
+    {
+      "key": "wholesalerOrderItemId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "00 · Public",
+      "description": "Endpoints that need no session.",
+      "item": [
+        {
+          "name": "Shop catalog (public)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Returns a products array\", () => pm.expect(body.products).to.be.an(\"array\"));",
+                  "pm.test(\"Never leaks wholesale_price\", () => body.products.forEach(p => pm.expect(p).to.not.have.property(\"wholesale_price\")));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/shop/products",
+            "description": "Public storefront feed: retail price and stock only."
+          },
+          "response": []
+        },
+        {
+          "name": "List login users",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Returns users\", () => pm.expect(body.users).to.be.an(\"array\").that.is.not.empty);",
+                  "// Set ownerName / staffName in the environment to pick a specific user; otherwise the first of each role is used.",
+                  "const pick = (role, name) => body.users.find(u => u.role === role && (!name || u.name === name));",
+                  "const owner = pick(\"owner\", pm.environment.get(\"ownerName\"));",
+                  "const staff = pick(\"staff\", pm.environment.get(\"staffName\"));",
+                  "pm.test(\"Found an owner and a staff user\", () => { pm.expect(owner, \"owner\").to.exist; pm.expect(staff, \"staff\").to.exist; });",
+                  "if (owner && owner.id !== undefined && owner && owner.id !== null) { pm.collectionVariables.set(\"ownerUserId\", owner && owner.id); console.log(\"ownerUserId =\", owner && owner.id); }",
+                  "if (staff && staff.id !== undefined && staff && staff.id !== null) { pm.collectionVariables.set(\"staffUserId\", staff && staff.id); console.log(\"staffUserId =\", staff && staff.id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/auth/users",
+            "description": "Feeds the PIN login screen. The test script stores an owner id and a staff id in `ownerUserId` and `staffUserId`: the user named in `ownerName` / `staffName` if those are set, otherwise the first user of each role."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "01 · First-run setup (optional)",
+      "description": "Only works on an empty database (no app_user rows). Returns 409 once setup is done, which the tests accept. In production these need the `x-setup-secret` header that matches `SETUP_SECRET`.",
+      "item": [
+        {
+          "name": "Seed branch + owner",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is one of 200/409\", () => pm.expect(pm.response.code).to.be.oneOf([200, 409]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-setup-secret",
+                "value": "{{setupSecret}}",
+                "disabled": true
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"branchName\": \"Main Pharmacy\",\n  \"address\": \"Main Branch\",\n  \"ownerName\": \"Owner\",\n  \"pin\": \"{{ownerPin}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/setup/seed"
+          },
+          "response": []
+        },
+        {
+          "name": "Seed sample products",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"ok\", () => pm.expect(body.ok).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-setup-secret",
+                "value": "{{setupSecret}}",
+                "disabled": true
+              }
+            ],
+            "url": "{{baseUrl}}/api/setup/products"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "02 · Staff auth",
+      "description": "PIN login for owner/staff. 5 wrong PINs lock the account for 5 minutes.",
+      "item": [
+        {
+          "name": "Login — missing PIN (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Returns an error message\", () => pm.expect(pm.response.json().error).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": {{ownerUserId}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/auth"
+          },
+          "response": []
+        },
+        {
+          "name": "Login — wrong PIN (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"Returns an error message\", () => pm.expect(pm.response.json().error).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": {{ownerUserId}},\n  \"pin\": \"0000\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/auth"
+          },
+          "response": []
+        },
+        {
+          "name": "Login — unknown user (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": 999999,\n  \"pin\": \"1234\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/auth"
+          },
+          "response": []
+        },
+        {
+          "name": "Log in as owner",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Session is an owner\", () => pm.expect(body.user.role).to.eql(\"owner\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": {{ownerUserId}},\n  \"pin\": \"{{ownerPin}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/auth",
+            "description": "Sets the `pharmacy_session` cookie in Postman's cookie jar. Every staff request after this is authenticated by that cookie."
+          },
+          "response": []
+        },
+        {
+          "name": "Current session",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Has user\", () => pm.expect(body.user).to.have.property(\"branchId\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/auth"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "03 · Products",
+      "description": "Requires a staff session. Creating needs `add_product`; changing prices needs owner-only permissions.",
+      "item": [
+        {
+          "name": "List products",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Products carry stock totals\", () => body.products.forEach(p => pm.expect(p).to.have.property(\"total_quantity\")));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/products"
+          },
+          "response": []
+        },
+        {
+          "name": "Create product",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"runTag\", Date.now().toString().slice(-6));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "if (body.product && body.product.id !== undefined && body.product && body.product.id !== null) { pm.collectionVariables.set(\"productId\", body.product && body.product.id); console.log(\"productId =\", body.product && body.product.id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"genericName\": \"Postman Test Drug {{runTag}}\",\n  \"brandName\": \"PostmanBrand\",\n  \"manufacturer\": \"Test Labs\",\n  \"form\": \"Tablet\",\n  \"strength\": \"250mg\",\n  \"isControlled\": false,\n  \"salePrice\": 10,\n  \"wholesalePrice\": 8,\n  \"reorderThreshold\": 5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/products",
+            "description": "Saves the new id as `productId`. The later sale, batch, purchase and wholesale requests use it."
+          },
+          "response": []
+        },
+        {
+          "name": "Create product — missing genericName (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Returns an error message\", () => pm.expect(pm.response.json().error).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"salePrice\": 5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/products"
+          },
+          "response": []
+        },
+        {
+          "name": "Update product (incl. prices)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Price updated\", () => pm.expect(Number(body.product.sale_price)).to.eql(12));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": {{productId}},\n  \"strength\": \"500mg\",\n  \"salePrice\": 12,\n  \"wholesalePrice\": 9,\n  \"reorderThreshold\": 10\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/products"
+          },
+          "response": []
+        },
+        {
+          "name": "Update product — not found (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": 99999999,\n  \"strength\": \"1mg\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/products"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "04 · Suppliers",
+      "description": "Supplier list plus each supplier's product catalog.",
+      "item": [
+        {
+          "name": "List suppliers",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Returns suppliers\", () => pm.expect(body.suppliers).to.be.an(\"array\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/suppliers"
+          },
+          "response": []
+        },
+        {
+          "name": "Create supplier",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "if (body.supplier && body.supplier.id !== undefined && body.supplier && body.supplier.id !== null) { pm.collectionVariables.set(\"supplierId\", body.supplier && body.supplier.id); console.log(\"supplierId =\", body.supplier && body.supplier.id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Postman Supplier {{runTag}}\",\n  \"contactInfo\": \"01700-000000\",\n  \"paymentTerms\": \"Net 15 days\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/suppliers"
+          },
+          "response": []
+        },
+        {
+          "name": "Add product to supplier catalog",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Entry returned\", () => pm.expect(body.entry.product_id).to.eql(Number(pm.collectionVariables.get(\"productId\"))));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": {{productId}},\n  \"costPrice\": 6.5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/suppliers/{{supplierId}}/products",
+            "description": "Upsert, so re-running only updates the cost price."
+          },
+          "response": []
+        },
+        {
+          "name": "Supplier catalog",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Catalog not empty\", () => pm.expect(body.catalog).to.be.an(\"array\").that.is.not.empty);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/suppliers/{{supplierId}}/products"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "05 · Inventory batches",
+      "description": "Adding or adjusting a batch needs `stock_adjustment` (owner only).",
+      "item": [
+        {
+          "name": "Add batch (stock in)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "if (body.batch && body.batch.id !== undefined && body.batch && body.batch.id !== null) { pm.collectionVariables.set(\"batchId\", body.batch && body.batch.id); console.log(\"batchId =\", body.batch && body.batch.id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": {{productId}},\n  \"quantity\": 100,\n  \"batchNumber\": \"PM-{{runTag}}\",\n  \"expiryDate\": \"2028-12-31\",\n  \"costPrice\": 6.5,\n  \"supplierId\": {{supplierId}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/batches"
+          },
+          "response": []
+        },
+        {
+          "name": "List batches",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Returns batches\", () => pm.expect(body.batches).to.be.an(\"array\").that.is.not.empty);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/batches"
+          },
+          "response": []
+        },
+        {
+          "name": "Adjust batch (+5)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Quantity is 105\", () => pm.expect(body.batch.quantity).to.eql(105));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"batchId\": {{batchId}},\n  \"quantityDelta\": 5,\n  \"reason\": \"Recount via Postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/batches"
+          },
+          "response": []
+        },
+        {
+          "name": "Adjust batch — negative stock (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"Returns an error message\", () => pm.expect(pm.response.json().error).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"batchId\": {{batchId}},\n  \"quantityDelta\": -100000,\n  \"reason\": \"Should fail\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/batches"
+          },
+          "response": []
+        },
+        {
+          "name": "Add batch — invalid quantity (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": {{productId}},\n  \"quantity\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/batches"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "06 · Customers",
+      "description": "Customers with a credit (baki) balance.",
+      "item": [
+        {
+          "name": "List customers",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Returns customers\", () => pm.expect(body.customers).to.be.an(\"array\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/customers"
+          },
+          "response": []
+        },
+        {
+          "name": "Create customer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "if (body.customer && body.customer.id !== undefined && body.customer && body.customer.id !== null) { pm.collectionVariables.set(\"customerId\", body.customer && body.customer.id); console.log(\"customerId =\", body.customer && body.customer.id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Postman Customer {{runTag}}\",\n  \"phone\": \"01611-000000\",\n  \"address\": \"Dhaka\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/customers"
+          },
+          "response": []
+        },
+        {
+          "name": "Create customer — missing name (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone\": \"01611-000000\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/customers"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "07 · Sales (POS)",
+      "description": "Sales take stock from the earliest-expiring batches first. Credit sales need `approve_credit_sale` (owner only).",
+      "item": [
+        {
+          "name": "Cash sale",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Has receipt number\", () => pm.expect(body.sale.receipt_number).to.be.a(\"string\"));",
+                  "if (body.sale && body.sale.id !== undefined && body.sale && body.sale.id !== null) { pm.collectionVariables.set(\"saleId\", body.sale && body.sale.id); console.log(\"saleId =\", body.sale && body.sale.id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [{ \"productId\": {{productId}}, \"quantity\": 2 }],\n  \"paymentMethod\": \"cash\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/sales"
+          },
+          "response": []
+        },
+        {
+          "name": "bKash sale with discount",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Discount applied\", () => pm.expect(Number(body.sale.total_amount)).to.be.below(Number(body.sale.subtotal)));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [{ \"productId\": {{productId}}, \"quantity\": 1 }],\n  \"paymentMethod\": \"bkash\",\n  \"discountAmount\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/sales"
+          },
+          "response": []
+        },
+        {
+          "name": "Credit sale (baki)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [{ \"productId\": {{productId}}, \"quantity\": 3 }],\n  \"paymentMethod\": \"credit\",\n  \"customerId\": {{customerId}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/sales",
+            "description": "Adds the total to the customer's credit balance. Owner only."
+          },
+          "response": []
+        },
+        {
+          "name": "Sale — insufficient stock (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"Returns an error message\", () => pm.expect(pm.response.json().error).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [{ \"productId\": {{productId}}, \"quantity\": 1000000 }]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/sales"
+          },
+          "response": []
+        },
+        {
+          "name": "Sale — invalid payment method (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [{ \"productId\": {{productId}}, \"quantity\": 1 }],\n  \"paymentMethod\": \"bitcoin\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/sales"
+          },
+          "response": []
+        },
+        {
+          "name": "Sale — empty bill (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/sales"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "08 · Credit payments",
+      "description": "Payments against a customer's credit balance. Recording one needs `approve_credit_sale`.",
+      "item": [
+        {
+          "name": "Record credit payment",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Returns new balance\", () => pm.expect(body).to.have.property(\"creditBalance\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": {{customerId}},\n  \"amount\": 10\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/credit-payments"
+          },
+          "response": []
+        },
+        {
+          "name": "List payments for customer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Has the payment\", () => pm.expect(body.payments).to.be.an(\"array\").that.is.not.empty);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/credit-payments?customerId={{customerId}}"
+          },
+          "response": []
+        },
+        {
+          "name": "List all payments",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/credit-payments"
+          },
+          "response": []
+        },
+        {
+          "name": "Overpay — exceeds balance (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Returns an error message\", () => pm.expect(pm.response.json().error).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": {{customerId}},\n  \"amount\": 99999999\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/credit-payments"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "09 · Purchase orders",
+      "description": "Order flow with a supplier: pending, then delivered (creates batches), then paid. A pending order can be cancelled instead.",
+      "item": [
+        {
+          "name": "Create purchase order",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "if (body.purchase && body.purchase.id !== undefined && body.purchase && body.purchase.id !== null) { pm.collectionVariables.set(\"purchaseId\", body.purchase && body.purchase.id); console.log(\"purchaseId =\", body.purchase && body.purchase.id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"supplierId\": {{supplierId}},\n  \"items\": [{ \"productId\": {{productId}}, \"quantity\": 20, \"costPrice\": 6.5 }]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/purchases"
+          },
+          "response": []
+        },
+        {
+          "name": "List purchase orders",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Returns purchases\", () => pm.expect(body.purchases).to.be.an(\"array\").that.is.not.empty);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/purchases"
+          },
+          "response": []
+        },
+        {
+          "name": "Mark delivered",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Delivered\", () => pm.expect(body.orderStatus).to.eql(\"delivered\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"deliver\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/purchases/{{purchaseId}}",
+            "description": "Optional `batchOverrides: [{ \"purchaseItemId\": 1, \"batchNumber\": \"B-1\", \"expiryDate\": \"2028-01-01\" }]`."
+          },
+          "response": []
+        },
+        {
+          "name": "Mark paid",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Paid\", () => pm.expect(body.paymentStatus).to.eql(\"paid\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"pay\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/purchases/{{purchaseId}}"
+          },
+          "response": []
+        },
+        {
+          "name": "Deliver again — not pending (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"deliver\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/purchases/{{purchaseId}}"
+          },
+          "response": []
+        },
+        {
+          "name": "Create second order (to cancel)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "if (body.purchase && body.purchase.id !== undefined && body.purchase && body.purchase.id !== null) { pm.collectionVariables.set(\"cancelPurchaseId\", body.purchase && body.purchase.id); console.log(\"cancelPurchaseId =\", body.purchase && body.purchase.id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"supplierId\": {{supplierId}},\n  \"items\": [{ \"productId\": {{productId}}, \"quantity\": 5 }]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/purchases"
+          },
+          "response": []
+        },
+        {
+          "name": "Cancel order",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Cancelled\", () => pm.expect(body.orderStatus).to.eql(\"cancelled\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"cancel\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/purchases/{{cancelPurchaseId}}"
+          },
+          "response": []
+        },
+        {
+          "name": "Unknown action (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"teleport\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/purchases/{{purchaseId}}"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "10 · Purchase invoices (OCR)",
+      "description": "Upload a photo of a supplier invoice. Claude reads the line items into a draft that staff review. Needs `ANTHROPIC_API_KEY` and the `invoice-images` storage bucket. **Pick a JPEG/PNG/GIF/WEBP file in the `image` form field before sending.** The runner skips the upload when no file is selected, and the requests after it skip when there is no invoice.",
+      "item": [
+        {
+          "name": "Upload & extract invoice",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is one of 200/207/400\", () => pm.expect(pm.response.code).to.be.oneOf([200, 207, 400]));",
+                  "if (pm.response.code !== 400) {",
+                  "  const body = pm.response.json();",
+                  "  if (body.purchaseInvoice && body.purchaseInvoice.id !== undefined && body.purchaseInvoice && body.purchaseInvoice.id !== null) { pm.collectionVariables.set(\"purchaseInvoiceId\", body.purchaseInvoice && body.purchaseInvoice.id); console.log(\"purchaseInvoiceId =\", body.purchaseInvoice && body.purchaseInvoice.id); }",
+                  "  pm.test(\"Reports items extracted\", () => pm.expect(body).to.have.property(\"itemsExtracted\"));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "image",
+                  "type": "file",
+                  "src": [],
+                  "description": "Invoice photo (jpeg/png/gif/webp)"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/purchase-invoices/extract"
+          },
+          "response": []
+        },
+        {
+          "name": "Edit draft line item",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get(\"purchaseInvoiceId\") || !pm.collectionVariables.get(\"purchaseInvoiceItemId\")) {",
+                  "  console.log(\"Skipping: set purchaseInvoiceId and purchaseInvoiceItemId first (item ids are on the /purchase-invoices/{id}/review page or in the purchase_invoice_item table).\");",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": {{productId}},\n  \"quantity\": 10,\n  \"unitCost\": 6.5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/purchase-invoices/{{purchaseInvoiceId}}/items/{{purchaseInvoiceItemId}}",
+            "description": "No API lists invoice items. Get the item id from the review page or the `purchase_invoice_item` table and put it in the `purchaseInvoiceItemId` collection variable. Send `productId: null` to unmatch."
+          },
+          "response": []
+        },
+        {
+          "name": "Confirm invoice (creates stock)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get(\"purchaseInvoiceId\")) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is one of 200/422\", () => pm.expect(pm.response.code).to.be.oneOf([200, 422]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"confirm\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/purchase-invoices/{{purchaseInvoiceId}}",
+            "description": "Returns 422 until every line has a matched product."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "11 · Wholesale orders (staff-entered)",
+      "description": "Order flow: pending, then prepared (takes stock and creates the sale), then paid. A pending order can be cancelled instead.",
+      "item": [
+        {
+          "name": "Create wholesale order",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "if (body.order && body.order.id !== undefined && body.order && body.order.id !== null) { pm.collectionVariables.set(\"wholesaleOrderId\", body.order && body.order.id); console.log(\"wholesaleOrderId =\", body.order && body.order.id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": {{customerId}},\n  \"items\": [{ \"productId\": {{productId}}, \"quantity\": 3, \"unitPrice\": 9 }]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/wholesale-orders"
+          },
+          "response": []
+        },
+        {
+          "name": "List wholesale orders",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Returns orders\", () => pm.expect(body.orders).to.be.an(\"array\").that.is.not.empty);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/wholesale-orders"
+          },
+          "response": []
+        },
+        {
+          "name": "Prepare order",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Linked sale\", () => pm.expect(body.saleId).to.be.a(\"number\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"prepare\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/wholesale-orders/{{wholesaleOrderId}}"
+          },
+          "response": []
+        },
+        {
+          "name": "Mark paid (cash)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"pay\",\n  \"paymentMethod\": \"cash\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/wholesale-orders/{{wholesaleOrderId}}"
+          },
+          "response": []
+        },
+        {
+          "name": "Create second order (to cancel)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "if (body.order && body.order.id !== undefined && body.order && body.order.id !== null) { pm.collectionVariables.set(\"cancelWholesaleOrderId\", body.order && body.order.id); console.log(\"cancelWholesaleOrderId =\", body.order && body.order.id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": {{customerId}},\n  \"items\": [{ \"productId\": {{productId}}, \"quantity\": 1 }]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/wholesale-orders"
+          },
+          "response": []
+        },
+        {
+          "name": "Cancel order",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"cancel\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/wholesale-orders/{{cancelWholesaleOrderId}}"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "12 · Wholesaler portal",
+      "description": "Wholesale buyers use email and password. Their session is the separate `wholesaler_session` cookie, so it sits alongside the staff cookie in the jar.",
+      "item": [
+        {
+          "name": "Register wholesaler",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"wholesalerEmail\", \"postman+\" + Date.now() + \"@example.com\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "if (body.wholesaler && body.wholesaler.id !== undefined && body.wholesaler && body.wholesaler.id !== null) { pm.collectionVariables.set(\"wholesalerId\", body.wholesaler && body.wholesaler.id); console.log(\"wholesalerId =\", body.wholesaler && body.wholesaler.id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"shopName\": \"Postman Pharmacy {{runTag}}\",\n  \"phone\": \"01900-000000\",\n  \"email\": \"{{wholesalerEmail}}\",\n  \"password\": \"{{wholesalerPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/wholesaler/register",
+            "description": "Generates a unique email on each run and also signs the wholesaler in."
+          },
+          "response": []
+        },
+        {
+          "name": "Register — duplicate email (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"shopName\": \"Dup\",\n  \"email\": \"{{wholesalerEmail}}\",\n  \"password\": \"{{wholesalerPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/wholesaler/register"
+          },
+          "response": []
+        },
+        {
+          "name": "Register — short password (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"shopName\": \"X\",\n  \"email\": \"short@example.com\",\n  \"password\": \"123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/wholesaler/register"
+          },
+          "response": []
+        },
+        {
+          "name": "Log out wholesaler",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/api/wholesaler/login"
+          },
+          "response": []
+        },
+        {
+          "name": "Login — wrong password (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{wholesalerEmail}}\",\n  \"password\": \"wrong-password\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/wholesaler/login"
+          },
+          "response": []
+        },
+        {
+          "name": "Log in wholesaler",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Session returned\", () => pm.expect(body.wholesaler.email).to.eql(pm.collectionVariables.get(\"wholesalerEmail\")));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{wholesalerEmail}}\",\n  \"password\": \"{{wholesalerPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/wholesaler/login"
+          },
+          "response": []
+        },
+        {
+          "name": "Current wholesaler session",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/wholesaler/login"
+          },
+          "response": []
+        },
+        {
+          "name": "Wholesale catalog",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Has wholesale prices\", () => body.products.forEach(p => pm.expect(p).to.have.property(\"wholesale_price\")));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/wholesaler/catalog",
+            "description": "Open to a staff session or a wholesaler session."
+          },
+          "response": []
+        },
+        {
+          "name": "Place wholesaler order",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "if (body.order && body.order.id !== undefined && body.order && body.order.id !== null) { pm.collectionVariables.set(\"wholesalerOrderId\", body.order && body.order.id); console.log(\"wholesalerOrderId =\", body.order && body.order.id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [{ \"productId\": {{productId}}, \"quantity\": 2 }]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/wholesaler/orders",
+            "description": "wholesaler_id always comes from the session, never from the body."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "13 · Wholesaler orders (staff side)",
+      "description": "Staff review incoming wholesaler orders and release stock for them.",
+      "item": [
+        {
+          "name": "List incoming wholesaler orders",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "const order = body.orders.find(o => o.id === Number(pm.collectionVariables.get(\"wholesalerOrderId\")));",
+                  "pm.test(\"Our order is listed\", () => pm.expect(order).to.exist);",
+                  "if (order && order.wholesaler_order_item[0] && order.wholesaler_order_item[0].id !== undefined && order && order.wholesaler_order_item[0] && order.wholesaler_order_item[0].id !== null) { pm.collectionVariables.set(\"wholesalerOrderItemId\", order && order.wholesaler_order_item[0] && order.wholesaler_order_item[0].id); console.log(\"wholesalerOrderItemId =\", order && order.wholesaler_order_item[0] && order.wholesaler_order_item[0].id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/wholesaler-orders"
+          },
+          "response": []
+        },
+        {
+          "name": "Fulfill order",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Linked sale\", () => pm.expect(body.saleId).to.be.a(\"number\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"fulfill\",\n  \"items\": [{ \"orderItemId\": {{wholesalerOrderItemId}}, \"fulfillQuantity\": 2 }]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/wholesaler-orders/{{wholesalerOrderId}}",
+            "description": "fulfillQuantity can be lower than the quantity ordered, down to 0, for a partial release."
+          },
+          "response": []
+        },
+        {
+          "name": "Fulfill again — not pending (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"fulfill\",\n  \"items\": [{ \"orderItemId\": {{wholesalerOrderItemId}}, \"fulfillQuantity\": 1 }]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/wholesaler-orders/{{wholesalerOrderId}}"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "14 · Not yet implemented",
+      "description": "Placeholder routes for later phases. They return 501 once the auth and permission checks pass.",
+      "item": [
+        {
+          "name": "Product requests — list",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 501\", () => pm.response.to.have.status(501));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/product-requests"
+          },
+          "response": []
+        },
+        {
+          "name": "Product requests — log",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 501\", () => pm.response.to.have.status(501));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/product-requests"
+          },
+          "response": []
+        },
+        {
+          "name": "Reports",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 501\", () => pm.response.to.have.status(501));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/reports"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "15 · Role permissions (staff)",
+      "description": "Logs in as staff and checks that owner-only actions return 403.",
+      "item": [
+        {
+          "name": "Log in as staff",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.cookies.jar().unset(pm.variables.replaceIn(\"{{baseUrl}}\"), \"pharmacy_session\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Session is staff\", () => pm.expect(body.user.role).to.eql(\"staff\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": {{staffUserId}},\n  \"pin\": \"{{staffPin}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/auth"
+          },
+          "response": []
+        },
+        {
+          "name": "Staff can list products",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/products"
+          },
+          "response": []
+        },
+        {
+          "name": "Staff can make a cash sale",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [{ \"productId\": {{productId}}, \"quantity\": 1 }],\n  \"paymentMethod\": \"cash\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/sales"
+          },
+          "response": []
+        },
+        {
+          "name": "Staff edit sale price (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"Returns an error message\", () => pm.expect(pm.response.json().error).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": {{productId}},\n  \"salePrice\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/products"
+          },
+          "response": []
+        },
+        {
+          "name": "Staff edit wholesale price (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": {{productId}},\n  \"wholesalePrice\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/products"
+          },
+          "response": []
+        },
+        {
+          "name": "Staff add batch (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": {{productId}},\n  \"quantity\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/batches"
+          },
+          "response": []
+        },
+        {
+          "name": "Staff credit sale (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [{ \"productId\": {{productId}}, \"quantity\": 1 }],\n  \"paymentMethod\": \"credit\",\n  \"customerId\": {{customerId}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/sales"
+          },
+          "response": []
+        },
+        {
+          "name": "Staff record credit payment (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": {{customerId}},\n  \"amount\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/credit-payments"
+          },
+          "response": []
+        },
+        {
+          "name": "Staff view reports (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/reports"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "16 · Security & cleanup",
+      "description": "CSRF origin check, behaviour after logout, and removal of the catalog entry the run created.",
+      "item": [
+        {
+          "name": "Log back in as owner",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Session is an owner\", () => pm.expect(body.user.role).to.eql(\"owner\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": {{ownerUserId}},\n  \"pin\": \"{{ownerPin}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/auth",
+            "description": "Sets the `pharmacy_session` cookie in Postman's cookie jar. Every staff request after this is authenticated by that cookie."
+          },
+          "response": []
+        },
+        {
+          "name": "Remove product from supplier catalog",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": {{productId}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/suppliers/{{supplierId}}/products"
+          },
+          "response": []
+        },
+        {
+          "name": "Foreign Origin is rejected (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"Invalid origin\", () => pm.expect(pm.response.json().error).to.eql(\"Invalid origin\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "https://evil.example.com"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"CSRF attempt\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/customers",
+            "description": "proxy.ts rejects any POST, PUT, PATCH or DELETE to /api whose Origin host is not the app's own host."
+          },
+          "response": []
+        },
+        {
+          "name": "Staff session can't place wholesaler order (401)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.cookies.jar().unset(pm.variables.replaceIn(\"{{baseUrl}}\"), \"wholesaler_session\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [{ \"productId\": {{productId}}, \"quantity\": 1 }]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/wholesaler/orders",
+            "description": "Clears the wholesaler cookie first. Postman then asks you to allow cookie access for this domain, or you can delete the cookie by hand."
+          },
+          "response": []
+        },
+        {
+          "name": "Log out",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/api/auth"
+          },
+          "response": []
+        },
+        {
+          "name": "Session after logout (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/auth"
+          },
+          "response": []
+        },
+        {
+          "name": "Protected API after logout (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/products"
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}
