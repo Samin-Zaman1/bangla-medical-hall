@@ -23,13 +23,9 @@
     "db:local:reset": "supabase db reset",
     "db:local:lint": "supabase db lint --level warning --fail-on error",
     "db:generate": "prisma generate",
-    "db:push": "prisma db push",
-    "db:migrate": "prisma migrate dev",
-    "db:studio": "prisma studio",
     "db:seed": "tsx prisma/seed.ts",
     "db:seed:demo": "tsx scripts/seed-demo-data.ts",
     "postinstall": "prisma generate",
-    "verify:db": "tsx scripts/verify-supabase.ts",
     "verify:supabase": "tsx scripts/verify-supabase-client.ts",
     "screenshots": "tsx scripts/capture-screenshots.ts"
   },
@@ -44,8 +40,7 @@
     "next": "16.3.8",
     "prisma": "^6.19.3",
     "react": "19.3.0",
-    "react-dom": "19.3.0",
-    "ws": "^8.22.0"
+    "react-dom": "19.3.0"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.13.0",
@@ -71,7 +66,8 @@
     "tsx": "^4.23.15",
     "typescript": "^5",
     "vite": "^8.3.2",
-    "vitest": "^5.0.3"
+    "vitest": "^5.0.3",
+    "ws": "^8.22.0"
   },
   "overrides": {
     "deepmerge-ts": "^8.0.0"
