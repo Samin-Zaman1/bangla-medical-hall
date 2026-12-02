@@ -7,30 +7,8 @@ import {
   getSession,
   sessionCookieOptions,
 } from "@/lib/auth/session";
+import { beginLoginAttempt, clearLoginAttempts, type LoginSubject } from "@/lib/auth/login-throttle";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
-
-const MAX_ATTEMPTS = 5;
-const LOCKOUT_MS = 5 * 60 * 1000;
-const failedAttempts = new Map<number, { count: number; lockedUntil: number }>();
-
-function isLockedOut(userId: number): boolean {
-  const entry = failedAttempts.get(userId);
-  if (!entry) return false;
-  if (entry.lockedUntil && entry.lockedUntil > Date.now()) return true;
-  if (entry.lockedUntil && entry.lockedUntil <= Date.now()) {
-    failedAttempts.delete(userId);
-  }
-  return false;
-}
-
-function recordFailedAttempt(userId: number): void {
-  const entry = failedAttempts.get(userId) ?? { count: 0, lockedUntil: 0 };
-  entry.count += 1;
-  if (entry.count >= MAX_ATTEMPTS) {
-    entry.lockedUntil = Date.now() + LOCKOUT_MS;
-  }
-  failedAttempts.set(userId, entry);
-}
 
 export async function GET() {
   const session = await getSession();
@@ -67,12 +45,20 @@ export async function POST(request: Request) {
 
   if (userError || !user || user.branch_id === null) {
     // Don't track lockout state for nonexistent users — userId is attacker-controlled and
-    // unbounded, so keying the in-memory map on it here would let an attacker grow it without
-    // limit just by sending distinct fake ids. Real userIds are a small, bounded set.
+    // unbounded, so keying login_attempt rows on it here would let an attacker grow the table
+    // without limit just by sending distinct fake ids. Real userIds are a small, bounded set.
     return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
   }
 
-  if (isLockedOut(userId)) {
+  const subject: LoginSubject = `staff:${user.id}`;
+  let allowed: boolean;
+  try {
+    allowed = await beginLoginAttempt(subject);
+  } catch {
+    // Fail closed: without the counter there is no brute-force limit on a 4-digit PIN.
+    return NextResponse.json({ error: "Sign-in is temporarily unavailable" }, { status: 503 });
+  }
+  if (!allowed) {
     return NextResponse.json(
       { error: "Too many failed attempts. Try again in a few minutes." },
       { status: 429 },
@@ -81,11 +67,10 @@ export async function POST(request: Request) {
 
   const valid = await verifyPassword(pin, user.pin_hash);
   if (!valid) {
-    recordFailedAttempt(userId);
     return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
   }
 
-  failedAttempts.delete(userId);
+  await clearLoginAttempts(subject);
 
   const sessionUser = {
     id: user.id,

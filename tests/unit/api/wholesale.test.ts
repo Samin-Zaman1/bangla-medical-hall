@@ -62,27 +62,42 @@ describe("POST /api/wholesaler/login", () => {
   const signIn = async (body: unknown) => readJson(await login(post("/api/wholesaler/login", body)));
   const account = (id: number) => ({ data: { id, shop_name: "Shop", email: "a@b.co", password_hash: hash } });
 
-  it("signs in case-insensitively by email", async () => {
+  it("signs in case-insensitively by email and clears the attempt count", async () => {
     const sb = mockSupabase();
     sb.onTable("wholesaler", account(30));
+    sb.onRpc("begin_login_attempt", { data: true });
 
     expect((await signIn({ email: "A@B.CO", password: "correct-horse" })).status).toBe(200);
     expect(sb.tableCalls("wholesaler")[0].chain).toContainEqual({ method: "eq", args: ["email", "a@b.co"] });
+    expect(sb.rpcCalls("begin_login_attempt")).toEqual([
+      { p_subject: "wholesaler:30", p_max_attempts: 5, p_lockout_seconds: 300 },
+    ]);
+    expect(sb.rpcCalls("clear_login_attempts")).toEqual([{ p_subject: "wholesaler:30" }]);
   });
 
-  it("locks out after 5 wrong passwords", async () => {
+  it("429s while locked out, even with the right password", async () => {
     const sb = mockSupabase();
-    for (let i = 0; i < 7; i++) sb.onTable("wholesaler", account(31));
-    for (let i = 0; i < 5; i++) await signIn({ email: "a@b.co", password: "wrong" });
+    sb.onTable("wholesaler", account(31));
+    sb.onRpc("begin_login_attempt", { data: false });
     expect((await signIn({ email: "a@b.co", password: "correct-horse" })).status).toBe(429);
+    expect(sb.rpcCalls("clear_login_attempts")).toEqual([]);
   });
 
-  it("does not reveal whether the email exists", async () => {
-    mockSupabase().onTable("wholesaler", { data: null });
+  it("fails closed when the attempt counter is unreachable", async () => {
+    const sb = mockSupabase();
+    sb.onTable("wholesaler", account(32));
+    sb.onRpc("begin_login_attempt", pgError("connection refused"));
+    expect((await signIn({ email: "a@b.co", password: "correct-horse" })).status).toBe(503);
+  });
+
+  it("does not reveal whether the email exists, and tracks no attempts for it", async () => {
+    const sb = mockSupabase();
+    sb.onTable("wholesaler", { data: null });
     expect(await signIn({ email: "nobody@b.co", password: "x" })).toEqual({
       status: 401,
       body: { error: "Invalid credentials" },
     });
+    expect(sb.rpcCalls("begin_login_attempt")).toEqual([]);
   });
 });
 

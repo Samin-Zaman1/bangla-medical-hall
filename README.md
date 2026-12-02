@@ -78,7 +78,8 @@ Key decisions:
   database, never from the client.
 - **Defence in depth.** The proxy rejects cross-site writes and unauthenticated requests; every
   route re-checks the session and permission; every table has row level security, so the public
-  Supabase key can read nothing.
+  Supabase key can read nothing. Every response carries a Content-Security-Policy and HSTS, and
+  the app can't be framed.
 - **Human review before AI writes data.** Extracted invoice lines land as a draft; model output is
   treated as untrusted input.
 - **Supabase over HTTPS.** The shop's network blocks direct Postgres ports, so all data access
