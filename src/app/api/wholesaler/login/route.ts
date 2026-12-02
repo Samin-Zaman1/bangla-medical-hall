@@ -6,7 +6,7 @@ import {
   createSessionToken,
   getSession,
   sessionCookieOptions,
-} from "@/lib/wholesaler/session";
+} from "@/lib/auth/wholesaler/session";
 import { beginLoginAttempt, clearLoginAttempts, type LoginSubject } from "@/lib/auth/login-throttle";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 

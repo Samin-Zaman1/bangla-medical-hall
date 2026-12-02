@@ -3,7 +3,7 @@ import { BarChart3 } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatTile } from "@/components/ui/stat-tile";
 import { getSession } from "@/lib/auth/session";
-import { hasPermission } from "@/lib/permissions";
+import { hasPermission } from "@/lib/auth/permissions";
 
 export default async function ReportsPage() {
   const session = await getSession();

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
-import { requireWholesalerAuth, isWholesalerSessionUser } from "@/lib/wholesaler/require-auth";
+import { requireWholesalerAuth, isWholesalerSessionUser } from "@/lib/auth/wholesaler/require-auth";
 
 type OrderItemInput = { productId?: unknown; quantity?: unknown };
 

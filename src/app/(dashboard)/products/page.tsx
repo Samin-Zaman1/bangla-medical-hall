@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { Pill, AlertTriangle, ShieldAlert } from "lucide-react";
 import { getSession } from "@/lib/auth/session";
-import { hasPermission } from "@/lib/permissions";
+import { hasPermission } from "@/lib/auth/permissions";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { AddProductForm } from "@/components/products/add-product-form";
 import { ProductRow } from "@/components/products/product-row";

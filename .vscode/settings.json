@@ -1,0 +1,18 @@
+{
+  // Hide generated output and local tool state from the explorer. All of it is gitignored and
+  // rebuilt on demand; none of it is edited by hand.
+  "files.exclude": {
+    ".next": true,
+    "next-env.d.ts": true,
+    "*.tsbuildinfo": true,
+    "coverage": true,
+    "test-results": true,
+    "playwright-report": true,
+    "blob-report": true,
+    ".postman": true
+  },
+  "search.exclude": {
+    "package-lock.json": true
+  },
+  "typescript.tsdk": "node_modules/typescript/lib"
+}

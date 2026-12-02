@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
-import { getAuthContext } from "@/lib/wholesaler/request-context";
+import { getAuthContext } from "@/lib/auth/wholesaler/request-context";
 
 // Wholesale-only feed. Gated server-side before wholesale_price is even queried — the proxy's
 // edge check is a coarse pre-filter, this is the real authorization (same two-layer pattern the
