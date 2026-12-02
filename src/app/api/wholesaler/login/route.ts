@@ -7,30 +7,8 @@ import {
   getSession,
   sessionCookieOptions,
 } from "@/lib/wholesaler/session";
+import { beginLoginAttempt, clearLoginAttempts, type LoginSubject } from "@/lib/auth/login-throttle";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
-
-const MAX_ATTEMPTS = 5;
-const LOCKOUT_MS = 5 * 60 * 1000;
-const failedAttempts = new Map<number, { count: number; lockedUntil: number }>();
-
-function isLockedOut(wholesalerId: number): boolean {
-  const entry = failedAttempts.get(wholesalerId);
-  if (!entry) return false;
-  if (entry.lockedUntil && entry.lockedUntil > Date.now()) return true;
-  if (entry.lockedUntil && entry.lockedUntil <= Date.now()) {
-    failedAttempts.delete(wholesalerId);
-  }
-  return false;
-}
-
-function recordFailedAttempt(wholesalerId: number): void {
-  const entry = failedAttempts.get(wholesalerId) ?? { count: 0, lockedUntil: 0 };
-  entry.count += 1;
-  if (entry.count >= MAX_ATTEMPTS) {
-    entry.lockedUntil = Date.now() + LOCKOUT_MS;
-  }
-  failedAttempts.set(wholesalerId, entry);
-}
 
 export async function GET() {
   const session = await getSession();
@@ -68,7 +46,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
   }
 
-  if (isLockedOut(wholesaler.id)) {
+  const subject: LoginSubject = `wholesaler:${wholesaler.id}`;
+  let allowed: boolean;
+  try {
+    allowed = await beginLoginAttempt(subject);
+  } catch {
+    // Fail closed: without the counter there is no brute-force limit.
+    return NextResponse.json({ error: "Sign-in is temporarily unavailable" }, { status: 503 });
+  }
+  if (!allowed) {
     return NextResponse.json(
       { error: "Too many failed attempts. Try again in a few minutes." },
       { status: 429 },
@@ -77,11 +63,10 @@ export async function POST(request: Request) {
 
   const valid = await verifyPassword(password, wholesaler.password_hash);
   if (!valid) {
-    recordFailedAttempt(wholesaler.id);
     return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
   }
 
-  failedAttempts.delete(wholesaler.id);
+  await clearLoginAttempts(subject);
 
   const sessionUser = { id: wholesaler.id, shopName: wholesaler.shop_name, email: wholesaler.email };
   const token = await createSessionToken(sessionUser);
