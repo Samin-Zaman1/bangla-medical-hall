@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { checkSetupAllowed, hasExistingUsers } from "@/lib/setup-guard";
-import { mockSupabase, pgError } from "../../helpers/supabase-mock";
+import { checkSetupAllowed, hasExistingUsers } from "@/lib/auth/setup-guard";
+import { mockSupabase, pgError } from "../../../helpers/supabase-mock";
 
 afterEach(() => {
   vi.unstubAllEnvs();

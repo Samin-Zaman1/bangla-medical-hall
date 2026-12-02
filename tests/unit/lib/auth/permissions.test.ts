@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hasPermission, requirePermission, type Permission } from "@/lib/permissions";
+import { hasPermission, requirePermission, type Permission } from "@/lib/auth/permissions";
 
 // The matrix is the single source of truth for who can do what, so pin it down explicitly:
 // any change to it should be a deliberate edit to this table too.

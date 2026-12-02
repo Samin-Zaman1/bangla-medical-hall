@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
-import { checkSetupAllowed } from "@/lib/setup-guard";
+import { checkSetupAllowed } from "@/lib/auth/setup-guard";
 
 export async function POST(request: Request) {
   const blocked = checkSetupAllowed(request);

@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SignJWT } from "jose";
 import * as staff from "@/lib/auth/session";
-import * as wholesaler from "@/lib/wholesaler/session";
-import { getAuthContext } from "@/lib/wholesaler/request-context";
-import { OWNER, STAFF, WHOLESALER, signInAs, signInAsWholesaler } from "../../helpers/auth";
+import * as wholesaler from "@/lib/auth/wholesaler/session";
+import { getAuthContext } from "@/lib/auth/wholesaler/request-context";
+import { OWNER, STAFF, WHOLESALER, signInAs, signInAsWholesaler } from "../../../helpers/auth";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
 
 const secret = () => new TextEncoder().encode(process.env.AUTH_SECRET);

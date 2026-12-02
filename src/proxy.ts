@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { jwtVerify } from "jose";
 import { SESSION_COOKIE } from "@/lib/auth/constants";
-import { WHOLESALER_SESSION_COOKIE } from "@/lib/wholesaler/constants";
+import { WHOLESALER_SESSION_COOKIE } from "@/lib/auth/wholesaler/constants";
 
 // Pre-auth entry points: an authenticated staff user gets bounced to /sales instead of seeing
 // these (see the PUBLIC_PATHS branch below) — that's the right behavior for a login page.

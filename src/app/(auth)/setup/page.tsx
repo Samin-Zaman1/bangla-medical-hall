@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { Pill } from "lucide-react";
 import { SetupForm } from "@/components/auth/setup-form";
-import { hasExistingUsers } from "@/lib/setup-guard";
+import { hasExistingUsers } from "@/lib/auth/setup-guard";
 
 export default async function SetupPage() {
   if (await hasExistingUsers()) {
