@@ -78,7 +78,8 @@ Key decisions:
   database, never from the client.
 - **Defence in depth.** The proxy rejects cross-site writes and unauthenticated requests; every
   route re-checks the session and permission; every table has row level security, so the public
-  Supabase key can read nothing.
+  Supabase key can read nothing. Every response carries a Content-Security-Policy and HSTS, and
+  the app can't be framed.
 - **Human review before AI writes data.** Extracted invoice lines land as a draft; model output is
   treated as untrusted input.
 - **Supabase over HTTPS.** The shop's network blocks direct Postgres ports, so all data access
@@ -134,17 +135,28 @@ src/
 │   ├── (auth)/                # PIN login, first-run setup
 │   ├── (dashboard)/           # Staff app: sales, inventory, purchasing, customers, …
 │   ├── (public)/shop/         # Public storefront
-│   ├── wholesaler/            # Wholesale buyer portal
+│   ├── (wholesaler-portal)/   # Wholesale buyer portal: /wholesaler/login, /register, /catalog
 │   └── api/                   # Route handlers (validation, permissions, RPC calls)
-├── components/                # UI, grouped by feature
-├── lib/                       # Auth, sessions, permissions, Supabase/Claude clients
+├── components/
+│   ├── ui/                    # Shared primitives: button, card, input, badge, …
+│   ├── wholesaler-portal/     # Buyer-facing portal UI
+│   └── …                      # Staff app UI, one folder per feature (sales, inventory, …)
+├── lib/
+│   ├── auth/                  # Staff sessions, PINs, permissions, login lockout, setup guard
+│   │   └── wholesaler/        # Wholesale buyer sessions
+│   ├── supabase/              # Server-side Supabase client
+│   └── anthropic/             # Claude client for invoice reading
 └── proxy.ts                   # Edge auth + CSRF checks
 supabase/migrations/           # Schema and plpgsql business logic, applied in order
+prisma/                        # Schema mirror for TypeScript types, dev seed
 tests/
 ├── unit/  components/  db/    # Vitest projects
 └── e2e/                       # Playwright specs, fixtures, seed data
-.github/workflows/             # CI, deploy, preview, nightly, CodeQL
-docs/                          # Testing guide, CI/CD runbook
+scripts/                       # Demo seed, screenshots, CI helpers
+docs/
+├── api/postman/               # Postman collection covering every API route
+└── *.md                       # Testing guide, CI/CD runbook
+.github/                       # CI, deploy, preview, nightly and CodeQL workflows; templates
 ```
 
 ## Tech stack

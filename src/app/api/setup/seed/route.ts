@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { hashPassword } from "@/lib/auth/password";
 import { createSessionToken, sessionCookieOptions } from "@/lib/auth/session";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
-import { checkSetupAllowed, hasExistingUsers } from "@/lib/setup-guard";
+import { checkSetupAllowed, hasExistingUsers } from "@/lib/auth/setup-guard";
 
 export async function POST(request: Request) {
   const blocked = checkSetupAllowed(request);

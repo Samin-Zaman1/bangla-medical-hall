@@ -1,10 +1,10 @@
 import { SESSION_COOKIE } from "@/lib/auth/constants";
 import { createSessionToken, type SessionUser } from "@/lib/auth/session";
-import { WHOLESALER_SESSION_COOKIE } from "@/lib/wholesaler/constants";
+import { WHOLESALER_SESSION_COOKIE } from "@/lib/auth/wholesaler/constants";
 import {
   createSessionToken as createWholesalerToken,
   type WholesalerSessionUser,
-} from "@/lib/wholesaler/session";
+} from "@/lib/auth/wholesaler/session";
 import { setCookie } from "./cookies";
 
 export const OWNER: SessionUser = { id: 1, branchId: 1, name: "Owner", role: "owner" };

@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { Sidebar } from "@/components/layout/sidebar";
 import { getSession } from "@/lib/auth/session";
-import { hasPermission, type Permission } from "@/lib/permissions";
+import { hasPermission, type Permission } from "@/lib/auth/permissions";
 
 const navItems: { href: string; label: string; permission?: Permission }[] = [
   { href: "/sales", label: "Make a Sale" },

@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { Boxes, PackageSearch, CalendarClock } from "lucide-react";
 import { getSession } from "@/lib/auth/session";
-import { hasPermission } from "@/lib/permissions";
+import { hasPermission } from "@/lib/auth/permissions";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { AddBatchForm } from "@/components/inventory/add-batch-form";
 import { AdjustBatchControl } from "@/components/inventory/adjust-batch-control";

@@ -41,21 +41,29 @@ pipeline is safe to merge before any of this is set up.
 3. Create a token (Account → Tokens). Note the org and project IDs (`npx vercel link` writes them
    to `.vercel/project.json`).
 4. Optional: if Deployment Protection is on, create a *Protection Bypass for Automation* secret.
+5. Server code runs in **Singapore (`sin1`)**, pinned by `regions` in `vercel.json`. Every request
+   makes several database calls, so keep the app and the database in the same region.
 
 ### 2. Supabase
 
-1. Create an access token (supabase.com → Account → Access Tokens); note the project ref and the
-   database password.
-2. **Baseline the migration history — required once, before the first deploy.** Migrations
-   001–014 were run by hand in the SQL Editor, so Supabase has no record of them, and
-   `db push` would try to run them all again. Mark the ones already applied:
+You need two projects, both in **Southeast Asia (Singapore)** to sit next to the app:
+
+- **production**: a new, empty project. Only the Deploy workflow writes its schema.
+- **staging**: what PR previews use. The original development project works.
+
+1. Create an access token (supabase.com → Account → Access Tokens); note the production project
+   ref and its database password.
+2. **Production needs no baseline.** Its migration history is empty, so the first deploy applies
+   every file in `supabase/migrations/` in order.
+3. **Staging (or any project where migrations were run by hand in the SQL Editor)** has no record
+   of them, and `db push` would try to run them all again. Mark the ones already applied, once:
 
    ```bash
-   npx supabase link --project-ref <ref>
-   npx supabase migration list            # "Remote" column is empty for all of them
-   npx supabase migration repair --status applied 001 002 003 004 005 006 007 008 009 010 011 012 013
-   # Add 014 too ONLY if 014_multi_item_sale.sql has already been run in production.
-   npx supabase migration list            # now matches; anything left is what CD will apply
+   npx supabase link --project-ref <staging-ref>
+   npx supabase migration list            # "Remote" is empty for the ones run by hand
+   npx supabase migration repair --status applied 001 002 ...   # only versions really applied
+   npx supabase migration list            # anything still missing remotely is what db push applies
+   npx supabase db push
    ```
 
 ### 3. GitHub (Settings → Secrets and variables → Actions)
@@ -78,6 +86,34 @@ Then:
 - **Settings → Branches → add rule for `main`**: require a pull request, require status check
   **"CI passed"**, require branches to be up to date, block force pushes.
 - **Settings → Code security**: enable Dependabot alerts, secret scanning and push protection.
+
+### 4. First release
+
+1. **Actions → Deploy → Run workflow**, then approve it. It applies the migrations, deploys and
+   runs the smoke tests.
+2. **Create the owner account.** The `/setup` page can't do this in production, because
+   `/api/setup/*` refuses requests there unless they carry the `x-setup-secret` header
+   (`src/lib/setup-guard.ts`). Call it once directly, or use the Postman collection's
+   "First-run setup" folder with `setupSecret` set:
+
+   ```bash
+   curl -X POST "$PRODUCTION_URL/api/setup/seed" \
+     -H "Content-Type: application/json" -H "x-setup-secret: $SETUP_SECRET" \
+     -d '{"branchName":"Main branch","address":"Dhaka","ownerName":"Owner","pin":"<4-6 digits>"}'
+   ```
+
+   It only works while there are no users. Afterwards, **delete `SETUP_SECRET` from Vercel** and
+   redeploy, so the setup endpoints are closed for good.
+3. Set `PRODUCTION_URL` once the domain is attached, so smoke tests hit the real domain.
+
+### Free tiers (portfolio demo)
+
+The demo runs on Vercel Hobby and Supabase Free. Both are fine for a demo and both have limits:
+
+- **Vercel Hobby** is for non-commercial use only. A real shop needs Pro.
+- **Supabase Free pauses a project after 7 days without activity.** A paused demo shows errors
+  until you restore it from the dashboard. It also has no downloadable backups, so treat demo
+  data as disposable.
 
 ## Day to day
 

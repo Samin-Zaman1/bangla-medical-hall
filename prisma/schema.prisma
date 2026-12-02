@@ -435,3 +435,15 @@ enum ProductRequestStatus {
   fulfilled
   rejected
 }
+
+// Failed-login counter for staff PINs and wholesaler passwords (016_login_attempt.sql).
+// subject is "staff:<id>" or "wholesaler:<id>". Written only via begin_login_attempt /
+// clear_login_attempts.
+model LoginAttempt {
+  subject       String    @id
+  attempts      Int       @default(0)
+  lockedUntil   DateTime? @map("locked_until") @db.Timestamptz
+  lastAttemptAt DateTime  @default(now()) @map("last_attempt_at") @db.Timestamptz
+
+  @@map("login_attempt")
+}
